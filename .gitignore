@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# PyInstaller
+build/
+dist/
+
+# Written by the bot
+settings.json
+settings.json.tmp
+reroll_bot.lock
+reroll_state_*.json
+reroll_state_*.json.tmp
+
+# Windows shortcuts
+*.lnk
