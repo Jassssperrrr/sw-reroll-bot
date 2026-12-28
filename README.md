@@ -13,8 +13,8 @@ account if the monsters are not there. It works on several emulators at once.
 ## What you need
 
 - Windows 10 or 11, 64-bit
-- [MuMu Player](https://www.mumuplayer.com/), with 2 CPU cores and 4 GB of memory per emulator, and a 16:9 landscape
-  screen such as 1280x720 or 1920x1080
+- [MuMu Player](https://www.mumuplayer.com/), with a 16:9 landscape screen such as 1280x720 or 1920x1080. Its
+  performance setting **Low** is recommended for multiple instances; otherwise 2 cores and 2 GB is good enough
 - Summoners War from Google Play in each emulator, in English, opened once so that its resources are downloaded
 - [Tesseract OCR](https://github.com/UB-Mannheim/tesseract/wiki) with its English language data (part of the normal
   installation); the bot reads the screen with it
@@ -74,7 +74,7 @@ needed on one account means many more.
 | "This file does not exist" | Correct the place of `adb.exe` or `tesseract.exe` in Settings. |
 | The screen size does not work | Give the emulator a 16:9 landscape size, such as 1920x1080. |
 | "Screenshots: over ADB (slow)" | The bot works, only slower. It could not use MuMu's own screen capture. |
-| The game often hangs or freezes at the start | The bot opens it again by itself. Give each emulator 2 cores and 4 GB, or run fewer. |
+| The game often hangs or freezes at the start | The bot opens it again by itself. If it keeps happening on Low, give each emulator 2 cores and 2 GB, or run fewer. |
 | It pauses at a download | The game has an update. Download it in the emulator, then continue. |
 | A game update moved a button | The bot needs a change; see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). |
 

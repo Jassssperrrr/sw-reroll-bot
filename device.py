@@ -6,6 +6,7 @@ size: screenshots are resized to 1920x1080 and taps are scaled back to the real 
 import logging
 import os
 import subprocess
+import threading
 import time
 
 import cv2
@@ -38,6 +39,8 @@ if [ -e $P ] || [ ! -d $P.keep/$R ]; then echo 'could not set the resources asid
 result=$(pm clear $P)
 if [ -e $P ]; then rm -rf $P; fi
 mv $P.keep $P || { echo 'could not put the resources back'; exit; }
+# Refuse notifications beforehand: Android's question about them often hung the game
+pm set-permission-flags $P android.permission.POST_NOTIFICATIONS user-set user-fixed
 if [ "$result" = Success ]; then echo cleared; else echo "pm clear: $result"; fi
 """ % PACKAGE
 
@@ -60,6 +63,7 @@ class Device:
         self.resolution = resolution
         self._scale = resolution[0] / BASE_SIZE[0] if resolution else None
         self._capture = None           # MuMu's own capture, once check() found that it works
+        self._shell = None             # the open adb shell for taps and keys, see _input()
 
     # --- adb ---------------------------------------------------------------------------------
 
@@ -76,6 +80,43 @@ class Device:
                     raise DeviceError(f"adb {' '.join(args[:2])} failed {tries} time(s) on {self.serial}. "
                                       "Is the emulator running?") from e
                 time.sleep(1)
+
+    def _input(self, *args, timeout=30, tries=3):
+        """Run Android's `input` in one adb shell that stays open: about 6 ms, against 28 ms when adb
+        starts anew. On failure reconnect and retry."""
+        for attempt in range(1, tries + 1):
+            if self._shell_input(" ".join(("input", *args)), timeout):
+                return
+            log.warning(f"  input {args[0]} failed, reconnecting")
+            self._reconnect()
+            if attempt < tries:
+                time.sleep(1)
+        raise DeviceError(f"input {args[0]} failed {tries} time(s) on {self.serial}. "
+                          "Is the emulator running?")
+
+    def _shell_input(self, command, timeout):
+        """Send one command to the open shell and wait until it is done. Returns whether it worked."""
+        shell, self._shell = self._shell, None        # put back only when the command worked
+        if shell is None or shell.poll() is not None:
+            shell = subprocess.Popen([self.adb_path, "-s", self.serial, "shell"], stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
+        timer = threading.Timer(timeout, shell.kill)  # ends the wait for an answer that never comes
+        timer.start()
+        try:
+            shell.stdin.write(f"{command}; echo DONE $?\n".encode())
+            shell.stdin.flush()
+            for line in shell.stdout:
+                if line.startswith(b"DONE "):
+                    if line.split()[1] == b"0":
+                        self._shell = shell
+                    break
+        except OSError:                               # the shell closed while sending
+            pass
+        finally:
+            timer.cancel()
+            if self._shell is None:
+                shell.kill()
+        return self._shell is not None
 
     def _reconnect(self):
         try:
@@ -193,17 +234,17 @@ class Device:
     def tap(self, x, y, retry=True):
         """retry=False: never send the tap twice, not even when adb fails (it may have arrived)."""
         try:
-            self.adb("shell", "input", "tap", self._px(x), self._px(y), tries=3 if retry else 1)
+            self._input("tap", self._px(x), self._px(y), tries=3 if retry else 1)
         except DeviceError:
             if retry:
                 raise
             log.warning(f"  the tap at ({x}, {y}) may not have arrived")
 
     def swipe(self, x0, y0, x1, y1, ms):
-        self.adb("shell", "input", "swipe", self._px(x0), self._px(y0), self._px(x1), self._px(y1), str(ms))
+        self._input("swipe",self._px(x0), self._px(y0), self._px(x1), self._px(y1), str(ms))
 
     def press_key(self, keycode):
-        self.adb("shell", "input", "keyevent", str(keycode))
+        self._input("keyevent", str(keycode))
 
     def type_text(self, text):
-        self.adb("shell", "input", "text", text.replace(" ", "%s"))
+        self._input("text", text.replace(" ", "%s"))

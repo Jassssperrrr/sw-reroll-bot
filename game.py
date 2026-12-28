@@ -19,17 +19,18 @@ log = logging.getLogger("reroll")
 
 ACCOUNT_PREFIX = "reset"       # account name: this + 9 random digits
 TAP_RETRIES = 2                # extra taps when a tap changes nothing
-FRAME = 0.04                   # at least this long from one screenshot to the next
+FRAME = 0.1                    # at least this long from one screenshot to the next
 SETTLE = 0.3                   # a screen has settled when nothing changed this long
 TAP_GAP = 0.4                  # pause after a tap that is not checked
-DIALOGUE_GAP = 0.12            # between two taps on a dialogue box
+DIALOGUE_GAP = 0.09            # between two taps on a dialogue box; just under FRAME, to tap on every screenshot
 DIALOGUE_QUIET = 1.0           # a dialogue is over when its box is gone and nothing moves this long
 DIALOGUE_STUCK = 1.5           # or when the same text stays this long: it waits for another tap
 DIALOGUE_START = 10            # the same, while no box has shown yet
+DIALOGUE_ARROW = 20            # instead of these three, when it has to lead to the tutorial's arrow
 DIALOGUE_TIMEOUT = 90
-ARROW_TIMEOUT = 5              # for the tutorial's arrow to point at the next button
+ARROW_TIMEOUT = 20             # for the tutorial's arrow to point at the next button (normally under 2)
 RESTART_TIMEOUT = 120          # from the guided battle to the name prompt
-GAME_WINDOW_TIMEOUT = 10       # from opening the game to its window (normally 2-3); then it froze, for good
+GAME_WINDOW_TIMEOUT = 7        # from opening the game to its window (normally 2-5); then it froze, for good
 FREEZE_LIMIT = 15              # times in a row to open a game that froze like that (about half the starts do)
 GAME_START_TIMEOUT = 30        # from its window to its first screen (normally 10); then it hangs
 REOPEN_LIMIT = 5               # times to close and open a game that hangs later on, before asking the user
@@ -55,13 +56,14 @@ GUIDE_TARGETS = [(645, 370), (1015, 370), (840, 330), (455, 390), (1230, 390), (
 SKILL_Y = 985
 # Where to tap on the screens of a new login, see vision.login_screen
 LOGIN_TAPS = {"age": (1212, 504),              # 16 or older
-              "notifications": (960, 705),     # Don't allow
               "server": (960, 945),            # OK
               "login": (725, 740),             # Sign in as a Guest
               "guest": (790, 780),             # Yes
               "title": (960, 915)}             # Touch to Start
 TERMS_START = (1212, 721)      # Game Start
 SERVER_EUROPE = (668, 547)
+NAME_OK = (1355, 302)          # next to the name field
+KEYBOARD_CANCEL = (1848, 40)   # of the text box at the top of the screen
 RESULTS_OK = (1177, 980)       # on the results of a Summon 10
 LIST_OK = (960, 980)           # on the 4★ Summon List
 ANIMATION_SKIP = (1750, 1040)
@@ -70,12 +72,12 @@ PLACE_OK = (1635, 980)         # under a building that is being placed
 SUMMON_BUTTON = (1448, 975)    # on the map, when the Summonhenge is selected
 MISSION_BUTTON = (1448, 975)   # the same spot, when it is not
 MISSION_COLLECT = (1675, 570)  # button of the top daily mission
-DAILY_MISSIONS = 2             # the first gives the token; two give 30 points, and 20 points give
-                               # 100,000 mana. With only one, the mana is enough for 2 of the 3 Summon 10s
 POINTS_COLLECT = (1675, 414)   # button of the mission point rewards
 SUMMONERS_WAY = (110, 460)     # on the map
 SUPPORT_SHOP = (1700, 165)     # banner at the top right of the missions
-HENGE_SPOTS = [(525, 430), (955, 520), (525, 683)]    # Summonhenge on the map (the map can be scrolled)
+# The Summonhenge on the map: at first, and after the first mission, which centres the map on it. The other
+# spots are beside those two, for when a monster on it blocks a tap.
+HENGE_SPOTS = [(525, 430), (955, 520), (440, 440), (870, 530), (610, 430), (1040, 520)]
 
 
 class Tap(enum.Enum):
@@ -236,7 +238,9 @@ class Bot:
             self.tap(x, y, wait=3)
             return
         shown = time.time() - start
-        for attempt in range(1, 11):
+        attempt, end = 0, time.time() + ARROW_TIMEOUT
+        while time.time() < end:
+            attempt += 1
             self.device.tap(x, y)
             if self.wait_for(lambda img: not vision.arrow_at(img, x, y), 0.6):
                 log.info(f"  arrow after {shown:.1f}s, ok after {time.time() - start:.1f}s{on_try(attempt)}")
@@ -270,10 +274,11 @@ class Bot:
         not (some screens in between have no box). Done when there is no box and the screen has been
         still for a moment: the game is then waiting for some other tap (an arrow).
         Some boxes stay up while the game waits for another tap: the text then stays the same.
-        until=(x, y): also done, at once, when the tutorial's arrow points there."""
+        until=(x, y): done, at once, when the tutorial's arrow points there; waits longer for that."""
         start = still_since = time.time()
         last_tap, taps, seen_box, previous = start, 0, False, None
         page, page_since = None, start
+        stuck, quiet = (DIALOGUE_ARROW, DIALOGUE_ARROW) if until else (DIALOGUE_STUCK, DIALOGUE_QUIET)
         for img in self.screens(DIALOGUE_TIMEOUT):
             now = time.time()
             if until and vision.arrow_at(img, *until):
@@ -285,7 +290,7 @@ class Bot:
                 text = vision.dialogue_text(img)
                 if page is None or vision.difference(page, text) > vision.TEXT_FRAC:
                     page, page_since = text, now
-                elif now - page_since > DIALOGUE_STUCK:
+                elif now - page_since > stuck:
                     log.info(f"  dialogue waits for another tap after {taps} taps ({now - start:.1f}s)")
                     return
             else:
@@ -294,7 +299,7 @@ class Bot:
                 current = vision.fingerprint(img)
                 if previous is None or vision.difference(previous, current) > vision.CHANGE_FRAC:
                     still_since = now
-                elif now - still_since > (DIALOGUE_QUIET if seen_box else DIALOGUE_START):
+                elif now - still_since > (quiet if seen_box or until else DIALOGUE_START):
                     log.info(f"  dialogue done after {taps} taps ({now - start:.1f}s)")
                     return
                 previous = current
@@ -403,8 +408,7 @@ class Bot:
             if not home:
                 home_since = None
             if vision.checkin_shown(img):
-                # A tap that lands while the calendar opens can hit an item: OK that popup away first
-                self.device.tap(*(vision.find_ok(img) or (1690, 60)))      # or the calendar's X
+                self._close_checkin(img)
             elif vision.battle_menu_shown(img):
                 self.device.tap(1573, 880)        # Return
             elif vision.way_prompt_shown(img):
@@ -419,6 +423,10 @@ class Bot:
                 self.device.tap(*(vision.find_ok(img) or DIALOGUE))
             time.sleep(0.25)
         self.pause("Could not get back to the home map. Go there, then press Enter.")
+
+    def _close_checkin(self, img):
+        """A tap that lands while the calendar opens can hit an item: OK that popup away first."""
+        self.device.tap(*(vision.find_ok(img) or (1690, 60)))      # or the calendar's X
 
     # --- Reset and name ----------------------------------------------------------------------
 
@@ -514,6 +522,21 @@ class Bot:
         self.player = ACCOUNT_PREFIX + "".join(random.choices("0123456789", k=9))
         log.info(f"  name: {self.player}")
         self.device.type_text(self.player)
+
+    def confirm_name(self):
+        """Tap OK until the game no longer asks for the name. A slow game can lose the tap, or open the empty
+        text box again: Cancel keeps the name that is already filled in."""
+        for img in self.screens(SCREEN_TIMEOUT):
+            if vision.text_box_open(img):
+                self.device.tap(*KEYBOARD_CANCEL)
+                self.wait_for(lambda now: not vision.text_box_open(now), 3)
+            elif vision.name_prompt_shown(img):
+                self.device.tap(*NAME_OK)
+                self.wait_for(lambda now: not vision.name_prompt_shown(now), 3)
+            else:
+                log.info("  name accepted")
+                return
+        self.pause("The game still asks for the name. Fill it in, then press Enter.")
 
     def skip_intro(self):
         """Tap SKIP as soon as the intro video shows it, until the game asks for a name."""
@@ -633,21 +656,10 @@ class Bot:
     # --- Daily missions and the New Summoner Special Support shop ------------------------------
 
     def buy_support_scrolls(self):
-        """Collect the first DAILY_MISSIONS daily missions ("Start of the Day" gives the token, the points
-        give 100,000 mana for the summons), and buy the 20 Mystical Scrolls with the token."""
+        """Collect daily missions ("Start of the Day", the first, gives the token) until their points give
+        100,000 mana for the summons, and buy the 20 Mystical Scrolls with the token."""
         self._open_missions()
-        collected = 0
-        end = time.time() + SCREEN_TIMEOUT
-        # The next finished mission moves up into the top row, so the same spot is tapped again.
-        # Not before the row has changed: the tap would then open the unfinished mission after it.
-        while (collected < DAILY_MISSIONS and time.time() < end
-               and self.wait_for(self._mission_collectable, 2)):
-            before = self.device.screenshot()
-            self.device.tap(*MISSION_COLLECT)
-            collected += 1
-            self.wait_for(lambda img: vision.top_mission_changed(before, img), 2)
-            self.wait_still(1)
-        log.info(f"  collected {collected} daily mission(s)")
+        self._collect_missions()
         self.tap_until(*POINTS_COLLECT, lambda img: vision.daily_missions_shown(img) and not
                        vision.collect_ready(img, vision.POINTS_COLLECT), "the mission points to be collected")
         self.tap_until(*SUPPORT_SHOP, vision.support_shop_shown, "the New Summoner Special Support shop")
@@ -655,9 +667,23 @@ class Bot:
         self.tap_until(1665, 67, vision.daily_missions_shown, "the shop to close")
         self.go_home()
 
-    @staticmethod
-    def _mission_collectable(img):
-        return vision.daily_missions_shown(img) and vision.collect_ready(img, vision.MISSION_COLLECT)
+    def _collect_missions(self):
+        """Collect the top daily mission until the point reward is ready. The game can ignore a tap, so
+        the reward tells when it is enough, not the number of taps."""
+        for img in self.screens(SCREEN_TIMEOUT):
+            if not vision.daily_missions_shown(img):
+                continue
+            if vision.collect_ready(img, vision.POINTS_COLLECT):
+                log.info("  daily missions collected")
+                return
+            if vision.collect_ready(img, vision.MISSION_COLLECT):
+                # The next finished mission moves up into the top row, so the same spot is tapped again.
+                # Not before the row has changed: the tap would then open the unfinished mission after it.
+                self.device.tap(*MISSION_COLLECT)
+                self.wait_for(lambda now: vision.top_mission_changed(img, now), 2)
+                self.wait_still(1)
+        self.pause("The mission points did not reach their first reward. Collect daily missions until its "
+                   "button says Collect, then press Enter.")
 
     def _open_missions(self):
         while True:
@@ -697,14 +723,26 @@ class Bot:
                        timeout=0.8, tries=10)         # OK does nothing while the popup still opens
 
     def open_summoners_way(self):
-        """Tap Summoner's Way where the tutorial points at it, until it has really opened. While the map still
-        loads, the arrow can be gone for a moment though the game ignored the tap."""
-        for _ in range(5):
-            self.arrow_tap(*SUMMONERS_WAY)
-            time.sleep(1)
-            if not vision.arrow_at(self.device.screenshot(), *SUMMONERS_WAY):
+        """Tap Summoner's Way from the moment the tutorial lights it up, and tap through its text. The game can
+        ignore the first taps, and its arrow sometimes comes seconds late, so do not wait for that.
+        Ellia's text on the map looks the same, but after that one the arrow points at Summoner's Way."""
+        start, taps = time.time(), 0
+        for img in self.screens(SCREEN_TIMEOUT):
+            if vision.way_prompt_shown(img) or vision.arrow_at(img, *SUMMONERS_WAY):
+                self.device.tap(*SUMMONERS_WAY)
+                taps += 1
+                if not self.wait_for(vision.dialogue_shown, 0.3):
+                    continue
+            elif vision.checkin_shown(img):       # it can come after return_home saw the map
+                self._close_checkin(img)
+                time.sleep(0.25)
+                continue
+            elif not vision.dialogue_shown(img):
+                continue
+            self.dialogue()
+            if taps and not vision.arrow_at(self.device.screenshot(), *SUMMONERS_WAY):
+                log.info(f"  Summoner's Way open after {time.time() - start:.1f}s{on_try(taps)}")
                 return
-            log.warning("  the game still points at Summoner's Way, tapping again")
         self.pause("Could not open Summoner's Way. Open it, then press Enter.")
 
     def collect_mission(self):
@@ -740,7 +778,7 @@ class Bot:
     def open_summonhenge(self):
         """Home map -> Summonhenge list. Summon is only tapped when the Summonhenge is selected:
         otherwise that spot is the Mission button."""
-        for spot in HENGE_SPOTS * 3:
+        for spot in HENGE_SPOTS * 2:
             img = self.device.screenshot()
             if vision.henge_open(img):
                 return

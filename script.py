@@ -89,7 +89,7 @@ SCRIPT = {
     "reset": [
         do(Bot.clear_account),
     ],
-    # Age, terms, notifications, server, guest login, and the battle every new login gets
+    # Age, terms, server, guest login, and the battle every new login gets
     "login": [
         do(Bot.new_login),
         do(Bot.guided_battle),
@@ -99,7 +99,7 @@ SCRIPT = {
         tap(840, 302, "name field"),
         do(Bot.type_name),
         tap(1763, 31, "keyboard Done", wait=1),
-        tap(1355, 302, "OK", wait=4),
+        do(Bot.confirm_name),
     ],
     # The tutorial from here to tutorial_end is needed every roll
     "first_summons": [
@@ -176,8 +176,7 @@ SCRIPT = {
     ],
     "tutorial_end": [
         do(Bot.return_home),                          # check-in popup, Ellia's dialogue
-        do(Bot.open_summoners_way),
-        do(Bot.dialogue),
+        do(Bot.open_summoners_way),                   # and its text
         tap(1835, 40, "close Summoner's Way", wait=2),
     ],
     # Recommended 4★ list on, New Summoner 5★ list on, New Monster Special Summon off.

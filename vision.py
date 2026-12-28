@@ -53,7 +53,6 @@ LOGIN_SCREENS = (
     ("not responding", (510, 425, 1200, 510), "responding", 150),       # Android's own message
     ("age", (650, 300, 1270, 410), "select your age", None),            # its height differs per screen size
     ("terms", (480, 270, 1320, 370), "data protection", None),
-    ("notifications", (560, 430, 1360, 480), "notifications", 150),
     ("server", (800, 110, 1120, 160), "select server", 150),
     ("login", (590, 705, 800, 750), "guest", None),
     ("login", (480, 735, 770, 795), "guest", None),                     # the same button at 1280x720
@@ -67,6 +66,7 @@ BANNER_POPUP_CLOSE = (870, 955, 1050, 1025)  # "Close" under the monsters of a b
 ANIMATION_SKIP = (1640, 1010, 1850, 1072)   # "SKIP" of a summon or power-up animation
 INTRO_SKIP = (1810, 1025, 1912, 1072)       # "SKIP" of the intro video
 NAME_TITLE = (450, 195, 1010, 245)          # "Enter the Summoner's name."
+TEXT_BOX = (900, 20, 1600, 65)              # white box for typing, along the top while the keyboard is open
 SKILL_ICONS_X = (1435, 1627, 1820)          # the skills in the guided battle of a new login
 # --- Battles
 VICTORY_BANNER = (660, 120, 1260, 230)
@@ -331,6 +331,10 @@ def animation_skip_shown(img):
 
 def name_prompt_shown(img):
     return "name" in bright_text(img, NAME_TITLE, 150)
+
+
+def text_box_open(img):
+    return gray_crop(img, TEXT_BOX).mean() > 230
 
 
 def login_screen(img):
